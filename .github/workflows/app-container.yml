@@ -49,6 +49,8 @@ jobs:
         with:
           ref: ${{ inputs.version }}
           fetch-depth: 0
+          # apps can vendor code as git submodules (a no-op without .gitmodules)
+          submodules: recursive
 
       - name: "📌 Generate app version from git history"
         run: |
