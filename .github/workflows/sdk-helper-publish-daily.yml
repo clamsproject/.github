@@ -28,6 +28,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       recent: ${{ steps.get_recent.outputs.RECENT }}
+      version: ${{ steps.get_metadata.outputs.VERSION }}
+      package: ${{ steps.get_metadata.outputs.PACKAGE }}
+      published: ${{ steps.check_pypi.outputs.PUBLISHED }}
     env:
       OS: linux
       PYTHON: "3.10"
@@ -42,6 +45,24 @@ jobs:
           git --no-pager log --full-history --since='${{ inputs.publish_cycle }} ago' --oneline -- . ':^.github' ':^.for-gha-do-not-delete'
           echo ===
           echo "RECENT=$(git --no-pager log --full-history --since='${{ inputs.publish_cycle }} ago' --oneline -- . ':^.github' ':^.for-gha-do-not-delete' | wc -l)" >> $GITHUB_OUTPUT
+      - name: "🏷 Prepare package metadata"
+        id: get_metadata
+        run: |
+          echo "VERSION=$(if [ ! -z "${{ inputs.version }}" ]; then echo ${{ inputs.version }}; else git log -1 --format=%cd --date=format:%y%m%d; fi)" >> $GITHUB_OUTPUT
+          echo "PACKAGE=$(if [ ! -z "${{ inputs.pypi_dist_name }}" ]; then echo ${{ inputs.pypi_dist_name }}; else echo ${{ github.event.repository.name }}; fi | tr '-' '_')" >> $GITHUB_OUTPUT
+      - name: "🔍 Check PyPI for existing package"
+        id: check_pypi
+        run: |
+          PACKAGE=${{ steps.get_metadata.outputs.PACKAGE }}
+          VERSION=${{ steps.get_metadata.outputs.VERSION }}
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://pypi.org/pypi/$PACKAGE/$VERSION/json")
+          if [ "$STATUS" = "200" ]; then
+            echo "Package $PACKAGE $VERSION already exists on PyPI, skipping upload"
+            echo "PUBLISHED=true" >> $GITHUB_OUTPUT
+          else
+            echo "Package $PACKAGE $VERSION not found on PyPI, proceeding with upload"
+            echo "PUBLISHED=false" >> $GITHUB_OUTPUT
+          fi
 
   keep-alive:
     name: "🕰️ Keep repository alive"
@@ -50,18 +71,16 @@ jobs:
   build-and-upload:
     name: "📦 Build a PyPI source distribution and upload to PyPI"
     needs: [check-updates]
-    if: needs.check-updates.outputs.recent != '0'
+    if: needs.check-updates.outputs.recent != '0' && needs.check-updates.outputs.published == 'false'
     runs-on: ubuntu-latest
     env:
       OS: linux
       PYTHON: "3.10"
+      VERSION: ${{ needs.check-updates.outputs.version }}
+      PACKAGE: ${{ needs.check-updates.outputs.package }}
     steps:
       - name: "🛍️ Checkout repository"
         uses: actions/checkout@v5
-      - name: "🏷 Prepare package metadata"
-        run: |
-          echo "VERSION=$(if [ ! -z "${{ inputs.version }}" ]; then echo ${{ inputs.version }}; else git log -1 --format=%cd --date=format:%y%m%d; fi)" >> $GITHUB_ENV
-          echo "PACKAGE=$(if [ ! -z "${{ inputs.pypi_dist_name }}" ]; then echo ${{ inputs.pypi_dist_name }}; else ${{ github.repository }} ; fi | tr '-' '_')" >> $GITHUB_ENV
       - name: "🐍 Setup Python"
         uses: actions/setup-python@v6
         with:
