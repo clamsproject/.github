@@ -7,14 +7,20 @@ jobs:
   build-and-upload:
     name: "📦 Build, test, upload to PyPI"
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
     env:
       OS: linux
       PYTHON: '3.10'
     steps:
       - name: "🏷 Prepare package metadata"
+        env:
+          GH_REF: ${{ github.ref }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          echo "VERSION=$(echo "${{ github.ref }}" | cut -d/ -f3)" >> $GITHUB_ENV
-          echo "PACKAGE=$(echo "${{ github.repository }}" | cut -d/ -f2 | tr '-' '_')" >> $GITHUB_ENV
+          echo "VERSION=$(printf '%s' "$GH_REF" | cut -d/ -f3)" >> "$GITHUB_ENV"
+          echo "PACKAGE=$(printf '%s' "$GH_REPO" | cut -d/ -f2 | tr '-' '_')" >> "$GITHUB_ENV"
 
       - name: "🛍 Checkout repository"
         uses: actions/checkout@v5

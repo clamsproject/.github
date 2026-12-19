@@ -49,7 +49,7 @@ jobs:
       with:
         name: coverage-report-3.10
     - name: "☁️ Upload coverage to Codecov"
-      uses: codecov/codecov-action@v5
+      uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5
       with:
         token: ${{ secrets.CC_REPO_UPLOAD_TOKEN }}
         files: ./coverage.xml

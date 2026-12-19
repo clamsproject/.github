@@ -1,11 +1,11 @@
 name: "♻️,🪧 Assignment"
 
-on: 
+on:
   workflow_call:
     secrets:
-      GH_CLAMSBOT_TOKEN: 
-        description: 'A GH PAT passed from the caller workflow'
-        required: true
+      GH_CLAMSBOT_TOKEN:
+        description: 'A GH PAT passed from the caller workflow. Without it, GITHUB_TOKEN is used and the caller must grant the write permissions'
+        required: false
   create:
 
 jobs:
@@ -16,22 +16,28 @@ jobs:
     steps:
       - name: "#️⃣ Get the issue number from the new branch name"
         id: parse-issue-num
-        run: echo "num=$(echo ${{ github.ref_name }}  | grep -E '^[0-9]+-' | cut -d '-' -f 1)" >> $GITHUB_OUTPUT
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          num=$(printf '%s\n' "$REF_NAME" | grep -E '^[0-9]+-' | cut -d '-' -f 1 || true)
+          echo "num=${num}" >> "$GITHUB_OUTPUT"
+          echo "assignees=$(jq -nc --arg actor "$ACTOR" '[$actor]')" >> "$GITHUB_OUTPUT"
       - name: "🗃 Reopen issue"
-        if: ${{ steps.parse-issue-num.outputs.num  != '' }}
+        if: ${{ steps.parse-issue-num.outputs.num != '' }}
         id: reopen
-        uses: octokit/request-action@v2.x
+        uses: octokit/request-action@02f5e7c637a73a3b12ed81015fa7fb5f11cc5d7d # v2.x
         with:
           route: PATCH /repos/${{ github.repository }}/issues/${{ steps.parse-issue-num.outputs.num }}
           state: 'open'
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_CLAMSBOT_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GH_CLAMSBOT_TOKEN || secrets.GITHUB_TOKEN }}
       - name: "🫡 Assign issue"
-        if: ${{ steps.parse-issue-num.outputs.num  != '' }}
+        if: ${{ steps.parse-issue-num.outputs.num != '' }}
         id: assign
-        uses: octokit/request-action@v2.x
+        uses: octokit/request-action@02f5e7c637a73a3b12ed81015fa7fb5f11cc5d7d # v2.x
         with:
           route: POST /repos/${{ github.repository }}/issues/${{ steps.parse-issue-num.outputs.num }}/assignees
-          assignees: '[ ${{ github.actor }} ]'
+          assignees: ${{ steps.parse-issue-num.outputs.assignees }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_CLAMSBOT_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GH_CLAMSBOT_TOKEN || secrets.GITHUB_TOKEN }}
