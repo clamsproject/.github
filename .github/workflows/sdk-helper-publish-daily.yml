@@ -41,27 +41,44 @@ jobs:
           fetch-depth: 0
       - name: "🔬 Get pushes in the last cycle"
         id: get_recent
+        env:
+          PUBLISH_CYCLE: ${{ inputs.publish_cycle }}
         run: |
-          git --no-pager log --full-history --since='${{ inputs.publish_cycle }} ago' --oneline -- . ':^.github' ':^.for-gha-do-not-delete'
+          git --no-pager log --full-history --since="${PUBLISH_CYCLE} ago" --oneline -- . ':^.github' ':^.for-gha-do-not-delete'
           echo ===
-          echo "RECENT=$(git --no-pager log --full-history --since='${{ inputs.publish_cycle }} ago' --oneline -- . ':^.github' ':^.for-gha-do-not-delete' | wc -l)" >> $GITHUB_OUTPUT
+          echo "RECENT=$(git --no-pager log --full-history --since="${PUBLISH_CYCLE} ago" --oneline -- . ':^.github' ':^.for-gha-do-not-delete' | wc -l)" >> "$GITHUB_OUTPUT"
       - name: "🏷 Prepare package metadata"
         id: get_metadata
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DIST_NAME: ${{ inputs.pypi_dist_name }}
+          REPO_NAME: ${{ github.event.repository.name }}
         run: |
-          echo "VERSION=$(if [ ! -z "${{ inputs.version }}" ]; then echo ${{ inputs.version }}; else git log -1 --format=%cd --date=format:%y%m%d; fi)" >> $GITHUB_OUTPUT
-          echo "PACKAGE=$(if [ ! -z "${{ inputs.pypi_dist_name }}" ]; then echo ${{ inputs.pypi_dist_name }}; else echo ${{ github.event.repository.name }}; fi | tr '-' '_')" >> $GITHUB_OUTPUT
+          if [ -n "$INPUT_VERSION" ]; then
+            version="$INPUT_VERSION"
+          else
+            version=$(git log -1 --format=%cd --date=format:%y%m%d)
+          fi
+          if [ -n "$INPUT_DIST_NAME" ]; then
+            pkg="$INPUT_DIST_NAME"
+          else
+            pkg="$REPO_NAME"
+          fi
+          echo "VERSION=${version}" >> "$GITHUB_OUTPUT"
+          echo "PACKAGE=$(printf '%s' "$pkg" | tr '-' '_')" >> "$GITHUB_OUTPUT"
       - name: "🔍 Check PyPI for existing package"
         id: check_pypi
+        env:
+          PACKAGE: ${{ steps.get_metadata.outputs.PACKAGE }}
+          VERSION: ${{ steps.get_metadata.outputs.VERSION }}
         run: |
-          PACKAGE=${{ steps.get_metadata.outputs.PACKAGE }}
-          VERSION=${{ steps.get_metadata.outputs.VERSION }}
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://pypi.org/pypi/$PACKAGE/$VERSION/json")
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://pypi.org/pypi/${PACKAGE}/${VERSION}/json")
           if [ "$STATUS" = "200" ]; then
             echo "Package $PACKAGE $VERSION already exists on PyPI, skipping upload"
-            echo "PUBLISHED=true" >> $GITHUB_OUTPUT
+            echo "PUBLISHED=true" >> "$GITHUB_OUTPUT"
           else
             echo "Package $PACKAGE $VERSION not found on PyPI, proceeding with upload"
-            echo "PUBLISHED=false" >> $GITHUB_OUTPUT
+            echo "PUBLISHED=false" >> "$GITHUB_OUTPUT"
           fi
 
   keep-alive:
@@ -87,18 +104,21 @@ jobs:
           python-version: ${{ env.PYTHON }}
       - name: "🏗️ Create tag and build sdist using the tag as version "
         run: |
-          echo ${{ env.VERSION }}
-          echo ${{ env.PACKAGE }}
-          git tag ${{ env.VERSION }}
+          echo "$VERSION"
+          echo "$PACKAGE"
+          git tag "$VERSION"
           python -m pip install --upgrade build
           python -m build
       - name: "🫙  Push newly created tag"
         run: |
           git config --local user.email "admin@clams.ai"
           git config --local user.name "clams-bot"
-          git push origin ${{ env.VERSION }}
+          git push origin "$VERSION"
       - name: "☁️ Upload to PyPI"
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPITOKEN }}
         run: |
           python -m pip install --upgrade twine
-          twine upload -u __token__ -p ${{ secrets.PYPITOKEN }} dist/${{ env.PACKAGE }}-${{ env.VERSION }}.tar.gz
+          twine upload "dist/${PACKAGE}-${VERSION}.tar.gz"
 

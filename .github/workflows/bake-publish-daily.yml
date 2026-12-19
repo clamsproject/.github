@@ -40,10 +40,12 @@ jobs:
           fetch-depth: 0
       - name: "🔬 Get pushes in the last cycle"
         id: get_recent
+        env:
+          PUBLISH_CYCLE: ${{ inputs.publish_cycle }}
         run: |
-          git --no-pager log --since='${{ inputs.publish_cycle }} ago' --oneline -- . ':^.github' ':^.for-gha-do-not-delete'
+          git --no-pager log --since="${PUBLISH_CYCLE} ago" --oneline -- . ':^.github' ':^.for-gha-do-not-delete'
           echo ===
-          echo "RECENT=$(git --no-pager log --since='${{ inputs.publish_cycle }} ago' --oneline -- . ':^.github' ':^.for-gha-do-not-delete' | wc -l)" >> $GITHUB_OUTPUT
+          echo "RECENT=$(git --no-pager log --since="${PUBLISH_CYCLE} ago" --oneline -- . ':^.github' ':^.for-gha-do-not-delete' | wc -l)" >> "$GITHUB_OUTPUT"
 
   keep-alive:
     name: "🕰️ Keep repository alive"
@@ -65,19 +67,25 @@ jobs:
           fetch-depth: 0
 
       - name: "📌 Generate bake version from git history"
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          echo "BAKE_VERSION=$(if [ ! -z "${{ inputs.version }}" ]; then echo ${{ inputs.version }}; else date +%y%m%d; fi)" >> $GITHUB_ENV
+          if [ -n "$INPUT_VERSION" ]; then
+            echo "BAKE_VERSION=${INPUT_VERSION}" >> "$GITHUB_ENV"
+          else
+            echo "BAKE_VERSION=$(date +%y%m%d)" >> "$GITHUB_ENV"
+          fi
 
       - name: "🎛 Set up QEMU"
-        uses: docker/setup-qemu-action@v2
+        uses: docker/setup-qemu-action@2b82ce82d56a2a04d2637cd93a637ae1b359c0a7 # v2
 
       - name: "👷 Set up Docker Buildx"
         id: buildx
-        uses: docker/setup-buildx-action@v2
+        uses: docker/setup-buildx-action@885d1462b80bc1c1c7f0b00334ad271f09369c55 # v2
 
       - name: "🏷 Prepare tags, labels"
         id: meta
-        uses: docker/metadata-action@v4
+        uses: docker/metadata-action@818d4b7b91585d195f67373fd9cb0332e31a7175 # v4
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
@@ -87,14 +95,14 @@ jobs:
             type=ref,event=pr
 
       - name: "🔏 Log in to registry"
-        uses: docker/login-action@v2
+        uses: docker/login-action@465a07811f14bebb1938fbed4728c6a1ff8901fc # v2
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: "🏗 Build and push image"
-        uses: docker/build-push-action@v4
+        uses: docker/build-push-action@0a97817b6ade9f46837855d676c4cca3a2471fc9 # v4
         with:
           context: .
           file: Containerfile
